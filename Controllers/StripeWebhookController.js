@@ -142,86 +142,103 @@ async function sendInvoiceEmailForStripe(normalized, event) {
     stripeReceiptPdfUrl = null,
   } = normalized;
 
-  if (!customerEmail) {
+  try {
+    if (!customerEmail) {
+      await sendStripeDiscordSummary([
+        "⚠️ **Stripe Payment Received (email skipped)**",
+        "────────────────────────────────",
+        `📦 **Source:** ${sourceType}`,
+        `🔖 **Event:** ${event.type}`,
+        "📧 **Email:** missing",
+        `🔖 **Transaction:** ${transactionId || "N/A"}`,
+      ]);
+      return;
+    }
+
+    const dedupeKey = [
+      "stripe-email",
+      sourceType || "payment",
+      transactionId || "",
+      invoiceId || "",
+      customerEmail.toLowerCase(),
+      Number(amount || 0).toFixed(2),
+      String(currency || "USD").toUpperCase(),
+    ].join("|");
+
+    if (markAndCheckDuplicate(sentInvoiceCache, dedupeKey, STRIPE_INVOICE_DEDUPE_TTL_MS)) {
+      console.log("ℹ️ Stripe duplicate email skipped:", dedupeKey);
+      return;
+    }
+
+    const paymentRecord = await resolvePaymentFromDb({
+      candidateTransactionIds: [...candidateTransactionIds, transactionId, invoiceId],
+      customerEmail,
+    });
+
+    let emailPayload = null;
+    if (paymentRecord) {
+      emailPayload = {
+        customerEmail: paymentRecord.customerEmail,
+        customerFirstName: paymentRecord.customerFirstName,
+        customerLastName: paymentRecord.customerLastName,
+        amount: paymentRecord.amount,
+        currency: paymentRecord.currency,
+        planName: paymentRecord.planName,
+        planSubtitle: paymentRecord.planSubtitle,
+        transactionId: transactionId || invoiceId || candidateTransactionIds.find(Boolean),
+        transactionProvider: "Stripe",
+        invoiceNumber: buildInvoiceNumber(invoiceId, transactionId, event.id),
+        paymentDate: paymentRecord.paymentDate || paymentDate || new Date(),
+        includePdfInvoice: false,
+        stripeReceiptPdfUrl,
+      };
+    } else {
+      emailPayload = buildEmailPayloadFallback({
+        customerEmail,
+        customerName,
+        amount,
+        currency,
+        planName,
+        planSubtitle,
+        transactionId,
+        invoiceId,
+        paymentDate,
+        stripeReceiptPdfUrl,
+      });
+    }
+
+    const emailResult = await sendPaymentConfirmationEmail(emailPayload);
     await sendStripeDiscordSummary([
-      "⚠️ **Stripe Payment Received (email skipped)**",
+      "✅ **Stripe Payment Webhook Processed**",
       "────────────────────────────────",
       `📦 **Source:** ${sourceType}`,
-      `🔖 **Event:** ${event.type}`,
-      "📧 **Email:** missing",
+      `📧 **Email:** ${customerEmail}`,
+      `💵 **Amount:** ${String(currency || "USD").toUpperCase()} ${Number(amount || 0).toFixed(2)}`,
+      `📦 **Plan/Item:** ${planName || STRIPE_FALLBACK_PLAN_NAME}${planSubtitle ? ` - ${planSubtitle}` : ""}`,
       `🔖 **Transaction:** ${transactionId || "N/A"}`,
+      `🧾 **Invoice:** ${invoiceId || emailPayload.invoiceNumber || "N/A"}`,
+      `📧 **Invoice Email:** ${emailResult.success ? "Sent with PDF ✅" : `Failed ❌ (${emailResult.error || "unknown"})`}`,
+      ...(metadata && Object.keys(metadata).length
+        ? [`🏷️ **Metadata:** ${safeSlice(JSON.stringify(metadata), 400)}`]
+        : []),
+      `🕐 **Time (IST):** ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`,
     ]);
-    return;
+  } catch (error) {
+    // Never let a DB hiccup or an unexpected shape silently swallow a paid
+    // customer's invoice email. Log loudly and alert Discord so this is seen
+    // immediately instead of discovered later by a customer complaint.
+    console.error("❌ sendInvoiceEmailForStripe crashed — invoice email NOT sent:", error);
+    await sendStripeDiscordSummary([
+      "🚨 **Stripe Invoice Email FAILED (crash)**",
+      "────────────────────────────────",
+      `📦 **Source:** ${sourceType}`,
+      `🔖 **Event:** ${event?.type || "unknown"}`,
+      `📧 **Email:** ${customerEmail || "unknown"}`,
+      `💵 **Amount:** ${String(currency || "USD").toUpperCase()} ${Number(amount || 0).toFixed(2)}`,
+      `🔖 **Transaction:** ${transactionId || "N/A"}`,
+      `❌ **Error:** ${safeSlice(error?.message || String(error), 400)}`,
+    ]).catch(() => {});
   }
-
-  const dedupeKey = [
-    "stripe-email",
-    sourceType || "payment",
-    transactionId || "",
-    invoiceId || "",
-    customerEmail.toLowerCase(),
-    Number(amount || 0).toFixed(2),
-    String(currency || "USD").toUpperCase(),
-  ].join("|");
-
-  if (markAndCheckDuplicate(sentInvoiceCache, dedupeKey, STRIPE_INVOICE_DEDUPE_TTL_MS)) {
-    console.log("ℹ️ Stripe duplicate email skipped:", dedupeKey);
-    return;
-  }
-
-  const paymentRecord = await resolvePaymentFromDb({
-    candidateTransactionIds: [...candidateTransactionIds, transactionId, invoiceId],
-    customerEmail,
-  });
-
-  let emailPayload = null;
-  if (paymentRecord) {
-    emailPayload = {
-      customerEmail: paymentRecord.customerEmail,
-      customerFirstName: paymentRecord.customerFirstName,
-      customerLastName: paymentRecord.customerLastName,
-      amount: paymentRecord.amount,
-      currency: paymentRecord.currency,
-      planName: paymentRecord.planName,
-      planSubtitle: paymentRecord.planSubtitle,
-      transactionId: transactionId || invoiceId || candidateTransactionIds.find(Boolean),
-      transactionProvider: "Stripe",
-      invoiceNumber: buildInvoiceNumber(invoiceId, transactionId, event.id),
-      paymentDate: paymentRecord.paymentDate || paymentDate || new Date(),
-      includePdfInvoice: false,
-      stripeReceiptPdfUrl,
-    };
-  } else {
-    emailPayload = buildEmailPayloadFallback({
-      customerEmail,
-      customerName,
-      amount,
-      currency,
-      planName,
-      planSubtitle,
-      transactionId,
-      invoiceId,
-      paymentDate,
-      stripeReceiptPdfUrl,
-    });
-  }
-
-  const emailResult = await sendPaymentConfirmationEmail(emailPayload);
-  await sendStripeDiscordSummary([
-    "✅ **Stripe Payment Webhook Processed**",
-    "────────────────────────────────",
-    `📦 **Source:** ${sourceType}`,
-    `📧 **Email:** ${customerEmail}`,
-    `💵 **Amount:** ${String(currency || "USD").toUpperCase()} ${Number(amount || 0).toFixed(2)}`,
-    `📦 **Plan/Item:** ${planName || STRIPE_FALLBACK_PLAN_NAME}${planSubtitle ? ` - ${planSubtitle}` : ""}`,
-    `🔖 **Transaction:** ${transactionId || "N/A"}`,
-    `🧾 **Invoice:** ${invoiceId || emailPayload.invoiceNumber || "N/A"}`,
-    `📧 **Invoice Email:** ${emailResult.success ? "Sent with PDF ✅" : `Failed ❌ (${emailResult.error || "unknown"})`}`,
-    ...(metadata && Object.keys(metadata).length
-      ? [`🏷️ **Metadata:** ${safeSlice(JSON.stringify(metadata), 400)}`]
-      : []),
-    `🕐 **Time (IST):** ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`,
-  ]);
 }
 
 async function markRefundInDb(candidateTransactionIds = [], customerEmail = "") {
