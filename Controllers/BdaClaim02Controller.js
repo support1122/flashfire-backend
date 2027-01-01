@@ -561,12 +561,16 @@ export const adminSetStatus = async (req, res) => {
 /**
  * PUT /api/bda/claim02/admin/:id
  * Admin edits the BDA-entered amount / currency. Recomputes the incentive.
+ * May also fill in / override the Registered plan+currency+amount when the
+ * clients-tracking snapshot has no data (client never completed dashboard
+ * registration) — otherwise the BDA can never be paid an incentive for a
+ * lead that genuinely paid.
  */
 export const adminUpdateClaim = async (req, res) => {
   try {
     if (!isAdmin(req)) return res.status(403).json({ success: false, message: 'Admin only' });
     const { id } = req.params;
-    const { bdaCurrency, bdaAmountCollected } = req.body;
+    const { bdaCurrency, bdaAmountCollected, registeredPlan, registeredCurrency, registeredAmountPaid } = req.body;
 
     const row = await BdaClaim02Model.findById(id);
     if (!row) return res.status(404).json({ success: false, message: 'Claim not found' });
@@ -583,6 +587,26 @@ export const adminUpdateClaim = async (req, res) => {
         return res.status(400).json({ success: false, message: 'Amount must be a non-negative number' });
       }
       row.bdaAmountCollected = amt;
+    }
+    if (registeredPlan != null) {
+      const plan = toPlanKey(registeredPlan);
+      if (!plan) {
+        return res.status(400).json({ success: false, message: 'Invalid registered plan' });
+      }
+      row.registeredPlan = plan;
+    }
+    if (registeredCurrency != null) {
+      if (!BDA_CURRENCIES.includes(registeredCurrency)) {
+        return res.status(400).json({ success: false, message: 'Invalid registered currency' });
+      }
+      row.registeredCurrency = registeredCurrency;
+    }
+    if (registeredAmountPaid != null) {
+      const amt = Number(registeredAmountPaid);
+      if (!Number.isFinite(amt) || amt < 0) {
+        return res.status(400).json({ success: false, message: 'Registered amount must be a non-negative number' });
+      }
+      row.registeredAmountPaid = amt;
     }
 
     await recomputeIncentive(row);
