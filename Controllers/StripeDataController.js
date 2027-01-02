@@ -318,7 +318,10 @@ export const getStripeSourceBreakdown = async (req, res) => {
     const allPayments = await getPaidPlanPayments();
     const monthPayments = allPayments.filter((p) => p.date >= from && p.date < to);
     if (monthPayments.length === 0) {
-      return res.json({ success: true, data: { month, meta: [], referral: [], direct: [] } });
+      return res.json({
+        success: true,
+        data: { month, total: 0, meta: [], referral: [], direct: [], counts: { meta: 0, referral: 0, direct: 0 } },
+      });
     }
 
     const emails = [...new Set(monthPayments.map((p) => p.email).filter(Boolean))];
