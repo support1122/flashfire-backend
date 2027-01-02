@@ -29,6 +29,7 @@ import { DiscordConnect } from './DiscordConnect.js';
 import { startWhatsAppFailureAlertCron } from './WhatsAppFailureAlert.js';
 import { runAutoOnboardSweep } from './AutoOnboard.js';
 import { didCompanySendAfter } from './WhatsAppBridge.js';
+import { SALES_EXECUTIVE_EMAILS, executiveKeyFor } from './SalesExecutives.js';
 import { checkGreetingAlerts, formatIST, formatElapsed } from './GreetingAlerts.js';
 import { normalizePhoneForReminders, buildCallId } from './MeetingReminderUtils.js';
 
@@ -962,7 +963,7 @@ async function checkFollowUpAlerts() {
       bdaFollowUpAlertSentAt: null,
       clientPhone: { $nin: [null, ''] },
       statusChangedAt: { $ne: null },
-      'calendlyHost.email': { $in: ['kalpataru@flashfirehq.com', 'siddhartha@flashfirehq.com'] },
+      'calendlyHost.email': { $in: SALES_EXECUTIVE_EMAILS },
       scheduledWorkflows: {
         $elemMatch: {
           'step.channel': 'whatsapp',
@@ -991,8 +992,7 @@ async function checkFollowUpAlerts() {
     const followUpDueAt = overdueWorkflow.scheduledFor;
 
     try {
-      const bdaEmail = (booking.calendlyHost?.email || booking.originalBda?.email || '').toLowerCase();
-      const executiveKey = bdaEmail.includes('kalpataru') ? 'kalpataru' : 'siddhartha';
+      const executiveKey = executiveKeyFor(booking);
       const { sent, error } = await didCompanySendAfter(booking.clientPhone, meetingCompletedAt, executiveKey);
 
       if (error) {

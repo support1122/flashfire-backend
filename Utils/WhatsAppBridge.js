@@ -5,35 +5,36 @@
  * Checks whether the company WhatsApp number has sent a message to a client phone
  * after a given timestamp — used by lead action alert cron jobs.
  *
- * Supports two bridges — one per executive:
- *   WHATSAPP_BRIDGE_URL_SIDDHARTHA + WHATSAPP_BRIDGE_TOKEN_SIDDHARTHA
- *   WHATSAPP_BRIDGE_URL_KALPATARU  + WHATSAPP_BRIDGE_TOKEN_KALPATARU
+ * One bridge per executive in SalesExecutives.js:
+ *   WHATSAPP_BRIDGE_URL_<KEY> + WHATSAPP_BRIDGE_TOKEN_<KEY>   (for example WHATSAPP_BRIDGE_URL_SIMRAN)
  *
- * Falls back to the legacy single-bridge env vars (WHATSAPP_BRIDGE_URL / WHATSAPP_BRIDGE_TOKEN)
- * if the per-executive ones are not set.
+ * Siddhartha and Kalpataru fall back to the legacy single-bridge env vars (WHATSAPP_BRIDGE_URL / WHATSAPP_BRIDGE_TOKEN)
+ * if their own are not set. Anyone else without their own bridge is reported as not configured, never checked on
+ * another person's WhatsApp.
  *
  * The bridge stores chats under @lid JIDs internally. @s.whatsapp.net queries return
  * 0 results, so we resolve phone → lid via /api/chats first, then query by lid.
  */
 
+import { SALES_EXECUTIVES } from './SalesExecutives.js';
+
 const TIMEOUT_MS = 10000;
 const LID_CACHE_TTL_MS = 30 * 60 * 1000;
 
-// Per-bridge config — keyed by executive key ('siddhartha', 'kalpataru')
-const BRIDGES = {
-  siddhartha: {
-    url: process.env.WHATSAPP_BRIDGE_URL_SIDDHARTHA || process.env.WHATSAPP_BRIDGE_URL,
-    token: process.env.WHATSAPP_BRIDGE_TOKEN_SIDDHARTHA || process.env.WHATSAPP_BRIDGE_TOKEN,
-    lidCache: {},
-    lidCacheBuiltAt: 0,
-  },
-  kalpataru: {
-    url: process.env.WHATSAPP_BRIDGE_URL_KALPATARU || process.env.WHATSAPP_BRIDGE_URL,
-    token: process.env.WHATSAPP_BRIDGE_TOKEN_KALPATARU || process.env.WHATSAPP_BRIDGE_TOKEN,
-    lidCache: {},
-    lidCacheBuiltAt: 0,
-  },
-};
+// Per-bridge config, keyed by executive key (see SalesExecutives.js).
+/** One bridge's URL and token from the environment. Exported for tests. */
+export function bridgeConfig(executive, env = process.env) {
+  const suffix = executive.key.toUpperCase();
+  const legacy = executive.usesLegacyBridge === true;
+  return {
+    url: env[`WHATSAPP_BRIDGE_URL_${suffix}`] || (legacy ? env.WHATSAPP_BRIDGE_URL : undefined),
+    token: env[`WHATSAPP_BRIDGE_TOKEN_${suffix}`] || (legacy ? env.WHATSAPP_BRIDGE_TOKEN : undefined),
+  };
+}
+
+const BRIDGES = Object.fromEntries(
+  SALES_EXECUTIVES.map((x) => [x.key, { ...bridgeConfig(x), lidCache: {}, lidCacheBuiltAt: 0 }])
+);
 
 function normalizePhone(phone) {
   if (!phone) return null;
@@ -98,7 +99,7 @@ function getBridge(executiveKey) {
 
 /**
  * Check if the company sent a WhatsApp message to `phone` after `afterTime`.
- * Pass `executiveKey` ('siddhartha' or 'kalpataru') to use the right bridge.
+ * Pass `executiveKey` (a key from SalesExecutives.js) to use the right bridge.
  *
  * Returns:
  *   { sent: true }  — a is_from_me message was found after afterTime

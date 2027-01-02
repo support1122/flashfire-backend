@@ -26,7 +26,22 @@ export const SEED_PROFILES = Object.freeze([
     lastName: 'dwivedi',
     aliases: ['ritika d', 'ritika dwivedi'],
   },
+  {
+    email: 'simran@flashfirehq.com',
+    displayName: 'Simran',
+    firstName: 'simran',
+    lastName: '',
+    aliases: [],
+    // Meetings before this are never judged or fined.
+    trackedFrom: '2027-01-04T00:00:00+05:30',
+  },
 ]);
+
+/** When judging starts for a new profile: now, or the seed's `trackedFrom` when that is still ahead. Never in the past. */
+export function trackingStart(seed, now = new Date()) {
+  const from = seed.trackedFrom ? new Date(seed.trackedFrom) : now;
+  return from > now ? from : now;
+}
 
 /**
  * Work out what seeding would do to each profile, from the database as it is right now. Read-only.
@@ -65,12 +80,12 @@ export async function applySeed() {
       continue;
     }
     const seed = SEED_PROFILES.find((s) => s.email === step.email);
-    const { aliases, email, ...identity } = seed;
+    const { aliases, email, trackedFrom, ...identity } = seed;
     // $setOnInsert so an existing profile keeps its tracked and active flags and every field an admin edited.
     await BdaProfileModel.updateOne(
       { email },
       {
-        $setOnInsert: { email, ...identity, tracked: true, active: true, trackedSince: new Date() },
+        $setOnInsert: { email, ...identity, tracked: true, active: true, trackedSince: trackingStart(seed) },
         $addToSet: { aliases: { $each: aliases } },
       },
       { upsert: true }

@@ -157,7 +157,7 @@ function parseDays(raw) {
  *
  * Why a public write is acceptable here, and where the limits are:
  *   - It takes NO input, so there is nothing to inject or tamper with.
- *   - It only ensures two fixed, intended profiles exist (Utils/BdaSeed.js). It is idempotent: once they exist it
+ *   - It only ensures a fixed list of intended profiles exists (Utils/BdaSeed.js). It is idempotent: once they exist it
  *     changes nothing, and it never overwrites what an admin edited.
  *   - It does not return emails, counts of customers, config or secrets, only a name and what happened.
  *   - Calls are limited to one per 5 seconds.

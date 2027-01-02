@@ -1,14 +1,9 @@
 import { CampaignBookingModel } from '../Schema_Models/CampaignBooking.js';
 import { ScheduledCallModel } from '../Schema_Models/ScheduledCall.js';
+import { SALES_EXECUTIVES } from './SalesExecutives.js';
 
 // The hot and warm leads a sales executive rated in a calendar month (IST), shaped for the Sales Tracker sheet.
 // The sheet's Apps Script pulls this once a day and adds the leads it does not have yet.
-
-export const SHEET_EXECUTIVES = Object.freeze([
-  { key: 'kalpataru', email: 'kalpataru@flashfirehq.com', name: 'Kalpataru', sheetName: 'Kalpataru' },
-  // The sheet's own dropdown and the Manager tab spell this one "Sidhharth"; the value must match for their formulas.
-  { key: 'siddhartha', email: 'siddhartha@flashfirehq.com', name: 'Siddhartha', sheetName: 'Sidhharth' },
-]);
 
 const IST_MS = 5.5 * 3600 * 1000;
 const DIAL = [['971', 'UAE'], ['353', 'Ireland'], ['351', 'Portugal'], ['44', 'UK'], ['61', 'Australia'], ['91', 'India'], ['49', 'Germany'], ['48', 'Poland'], ['47', 'Norway'], ['46', 'Sweden'], ['45', 'Denmark'], ['43', 'Austria'], ['41', 'Switzerland'], ['39', 'Italy'], ['34', 'Spain'], ['33', 'France'], ['32', 'Belgium'], ['31', 'Netherlands'], ['1', 'US']];
@@ -64,7 +59,7 @@ export function sheetNote(raw, max = 1000) {
 }
 
 export function executiveFor(booking) {
-  const byEmail = (e) => SHEET_EXECUTIVES.find((x) => x.email === String(e || '').toLowerCase());
+  const byEmail = (e) => SALES_EXECUTIVES.find((x) => x.email === String(e || '').toLowerCase());
   return byEmail(booking.leadTemperature?.ratedByEmail)
     || byEmail(booking.attendanceAssignee?.email || booking.calendlyHost?.email || booking.claimedBy?.email)
     || null;
@@ -92,7 +87,7 @@ export async function buildSalesSheetLeads(month, deps = {}) {
     if (!prev || new Date(c.createdAt) > new Date(prev.createdAt)) followUp.set(k, c);
   }
 
-  const groups = Object.fromEntries(SHEET_EXECUTIVES.map((x) => [x.key, []]));
+  const groups = Object.fromEntries(SALES_EXECUTIVES.map((x) => [x.key, []]));
   const seen = new Set();
   let other = 0;
   for (const b of bookings) {
@@ -122,7 +117,7 @@ export async function buildSalesSheetLeads(month, deps = {}) {
   return {
     month,
     label: bounds.label,
-    executives: SHEET_EXECUTIVES.map((x) => ({ key: x.key, name: x.name, sheetName: x.sheetName, leads: groups[x.key] })),
+    executives: SALES_EXECUTIVES.map((x) => ({ key: x.key, name: x.name, sheetName: x.sheetName, leads: groups[x.key] })),
     skippedOtherExecutives: other,
   };
 }

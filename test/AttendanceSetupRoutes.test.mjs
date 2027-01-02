@@ -102,6 +102,9 @@ describe('seed-profiles', () => {
     assert.equal(profiles.length, SEED_EMAILS.length);
     assert.ok(profiles.every((p) => p.tracked && p.active));
     assert.ok(profiles.find((p) => p.email === 'siddhartha@flashfirehq.com').aliases.includes('siddhartha b'));
+    const simran = profiles.find((p) => p.email === 'simran@flashfirehq.com');
+    assert.ok(simran.trackedSince >= new Date('2027-01-04T00:00:00+05:30'), 'Simran is not judged before 4 January 2027');
+    assert.equal(simran.trackedFrom, undefined, 'the seed-only field is not stored');
 
     const second = await call('POST', `${BASE}/seed-profiles`, { body: { apply: true, confirmDatabase: TEST_DB_NAME } });
     assert.deepEqual(second.body.results.map((r) => r.action), SEED_EMAILS.map(() => 'unchanged'));
@@ -222,6 +225,10 @@ describe('run (everything in order)', () => {
 });
 
 describe('GET /script/seed/bda (the one-click shortcut)', () => {
+  // The route expired on 2026-10-23. Pin the date so these tests check the route and not today's calendar.
+  beforeEach(() => { process.env.SEED_ROUTE_UNTIL = '2999-12-31'; });
+  after(() => { delete process.env.SEED_ROUTE_UNTIL; });
+
   const get = async (path) => {
     const res = await fetch(`${baseUrl}${path}`); // no token, no body
     return { status: res.status, body: await res.json() };

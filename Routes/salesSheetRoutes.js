@@ -2,6 +2,7 @@ import { createUserRateLimiter } from '../Middlewares/perUserRateLimit.js';
 import { makeKeyCheck } from '../Utils/IntegrationKeyAuth.js';
 import { buildSalesSheetLeads } from '../Utils/SalesSheetLeads.js';
 import { didCompanySendAfter } from '../Utils/WhatsAppBridge.js';
+import { executiveKeyFor } from '../Utils/SalesExecutives.js';
 import { buildPendingCallLeads } from '../Controllers/CallLeadsController.js';
 import { CampaignBookingModel } from '../Schema_Models/CampaignBooking.js';
 import { normalizePlan, FOLLOW_UP_PLANS } from '../Controllers/ScheduleFollowUpController.js';
@@ -100,8 +101,7 @@ export function registerSalesSheetRoutes(app, deps = {}) {
       const statusChangedAt = booking.statusChangedAt;
 
       // Resolve which bridge to use based on the BDA's email
-      const bdaEmail = (booking.calendlyHost?.email || booking.originalBda?.email || '').toLowerCase();
-      const executiveKey = bdaEmail.includes('kalpataru') ? 'kalpataru' : 'siddhartha';
+      const executiveKey = executiveKeyFor(booking);
       const now = new Date();
       const todayIST = new Date(now.getTime() + 5.5 * 3600 * 1000);
       todayIST.setUTCHours(0, 0, 0, 0);
