@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import { CampaignBookingModel } from '../Schema_Models/CampaignBooking.js';
 import { DiscordConnect } from './DiscordConnect.js';
+import { SALES_EXECUTIVE_EMAILS, executiveKeyFor, executiveName } from './SalesExecutives.js';
 import { didCompanySendAfter, getBridgeStatus } from './WhatsAppBridge.js';
 
 /**
@@ -22,7 +23,6 @@ export const LOGOUT_WARN_EVERY_MIN = 60;
 const IST_TIMEZONE = 'Asia/Kolkata';
 const MIN = 60 * 1000;
 const EPOCH = new Date(0);
-const BDA_EMAILS = { kalpataru: 'kalpataru@flashfirehq.com', siddhartha: 'siddhartha@flashfirehq.com' };
 
 const LOGGED_OUT_MESSAGE = (who) =>
   `⚠️ **WhatsApp Bridge Logged Out (${who})**\nThe company WhatsApp session has expired and needs re-pairing.\n**Action:** Go to Render dashboard → whatsapp-bridge service → open Logs → scan the QR code shown on your phone.\nhttps://dashboard.render.com`;
@@ -41,11 +41,6 @@ export function formatElapsed(minutes) {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
-export function executiveKeyFor(booking) {
-  const email = (booking.calendlyHost?.email || booking.originalBda?.email || '').toLowerCase();
-  return email.includes('kalpataru') ? 'kalpataru' : 'siddhartha';
-}
-
 export function buildGreetingQuery(now) {
   return {
     bookingStatus: 'completed',
@@ -54,7 +49,7 @@ export function buildGreetingQuery(now) {
       $lte: new Date(now.getTime() - GREETING_DUE_MIN * MIN),
     },
     clientPhone: { $nin: [null, ''] },
-    'calendlyHost.email': { $in: Object.values(BDA_EMAILS) },
+    'calendlyHost.email': { $in: SALES_EXECUTIVE_EMAILS },
     $or: [
       { bdaGreetingAlertSentAt: null },
       // Alerted before and the repeat interval has passed. The epoch (greeting confirmed) is excluded.
@@ -110,7 +105,7 @@ export async function checkGreetingAlerts({
     if (status?.ok && status.auth_state === 'logged_out') {
       const last = loggedOutWarnedAt.get(key) || 0;
       if (now.getTime() - last >= LOGOUT_WARN_EVERY_MIN * MIN) {
-        const res = await send(webhook, LOGGED_OUT_MESSAGE(key === 'kalpataru' ? 'Kalpataru' : 'Siddhartha'), false);
+        const res = await send(webhook, LOGGED_OUT_MESSAGE(executiveName(key)), false);
         if (res?.ok) loggedOutWarnedAt.set(key, now.getTime());
       }
     } else if (status?.ok) {
